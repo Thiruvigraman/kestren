@@ -17,9 +17,10 @@ PANEL_URL = os.environ.get("PINGLESS_URL", "https://dash.pingless.org").rstrip("
 API_KEY = os.environ["PINGLESS_API_KEY"]
 SERVER_ID = os.environ["PINGLESS_SERVER_ID"]
 
-MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.3 (FastMCP)"}
-MAX_PLUGIN_BYTES = 50 * 1024 * 1024  # 50 MB
-MAX_ZIP_ENTRIES = 20000
+MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.4 (FastMCP)"}
+MAX_PLUGIN_MB = 75
+MAX_PLUGIN_BYTES = MAX_PLUGIN_MB * 1024 * 1024  # 75 MB
+MAX_ZIP_ENTRIES = 35000
 MAX_DESCRIPTOR_BYTES = 1 * 1024 * 1024  # 1 MB
 MAX_COMMAND_LENGTH = 512
 MAX_REDIRECTS = 5
@@ -170,9 +171,9 @@ def _extract_file_entries(payload: dict) -> list[dict]:
 
 
 def secure_download_plugin(url: str) -> bytes:
-    """Download a plugin over HTTPS (port 443, no creds) with redirect host allowlisting and a 50 MB streaming cap."""
+    """Download a plugin over HTTPS (port 443, no creds) with redirect host allowlisting and a 75 MB streaming cap."""
     current_url = validate_plugin_url(url)
-    with httpx.Client(headers=MODRINTH_HEADERS, follow_redirects=False, timeout=60) as client:
+    with httpx.Client(headers=MODRINTH_HEADERS, follow_redirects=False, timeout=120) as client:
         for _ in range(MAX_REDIRECTS + 1):
             with client.stream("GET", current_url) as r:
                 if r.status_code in {301, 302, 303, 307, 308}:
@@ -191,13 +192,13 @@ def secure_download_plugin(url: str) -> bytes:
 
                 clen = r.headers.get("content-length")
                 if clen and clen.isdigit() and int(clen) > MAX_PLUGIN_BYTES:
-                    raise ValueError(f"File exceeds 50 MB limit ({int(clen)} bytes).")
+                    raise ValueError(f"File exceeds {MAX_PLUGIN_MB} MB limit ({int(clen)} bytes).")
 
                 buf = bytearray()
                 for chunk in r.iter_bytes(chunk_size=65536):
                     buf.extend(chunk)
                     if len(buf) > MAX_PLUGIN_BYTES:
-                        raise ValueError("Download aborted: exceeded 50 MB size limit.")
+                        raise ValueError(f"Download aborted: exceeded {MAX_PLUGIN_MB} MB size limit.")
                 return bytes(buf)
 
     raise RuntimeError("Too many redirects while downloading plugin.")
@@ -500,7 +501,7 @@ def install_plugin_from_url(
     overwrite: bool = False,
     confirm: bool = False,
 ) -> str:
-    """Securely download, verify (plugin.yml/paper-plugin.yml, <=50 MB, approved HTTPS host), and upload a plugin .jar into /plugins. Overwriting requires overwrite=True AND confirm=True."""
+    """Securely download, verify (plugin.yml/paper-plugin.yml, <=75 MB, approved HTTPS host), and upload a plugin .jar into /plugins. Overwriting requires overwrite=True AND confirm=True."""
     if not filename:
         raw_name = os.path.basename(unquote(urlparse(url).path))
         filename = raw_name if raw_name else "plugin.jar"
@@ -531,7 +532,7 @@ def install_plugin_from_url(
     up_resp = httpx.post(
         upload_url,
         files={"files": (filename, jar_bytes, "application/java-archive")},
-        timeout=60,
+        timeout=120,
     )
     check_response(up_resp)
 
