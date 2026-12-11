@@ -17,7 +17,7 @@ PANEL_URL = os.environ.get("PINGLESS_URL", "https://dash.pingless.org").rstrip("
 API_KEY = os.environ["PINGLESS_API_KEY"]
 SERVER_ID = os.environ["PINGLESS_SERVER_ID"]
 
-MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.4 (FastMCP)"}
+MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.5 (FastMCP)"}
 MAX_PLUGIN_MB = 75
 MAX_PLUGIN_BYTES = MAX_PLUGIN_MB * 1024 * 1024  # 75 MB
 MAX_ZIP_ENTRIES = 35000
@@ -56,8 +56,9 @@ mcp = FastMCP(
         "Always call read_file before editing any existing config so you preserve YAML formatting and keys. "
         "When calling write_file, always send the complete, valid file content. "
         "Before installing a plugin, check Paper compatibility and resolved dependencies via get_modrinth_plugin_details. "
-        "Destructive actions (delete_files, delete_backup, restore_backup, stop/restart/kill, dangerous console commands, "
-        "or overwriting an existing plugin) require confirm=True—always ask the user first before passing confirm=True."
+        "Destructive or state-changing actions (delete_files, delete_backup, restore_backup, stop/restart/kill, "
+        "dangerous console commands, creating allocations, or overwriting an existing plugin) require confirm=True—"
+        "always ask the user first before passing confirm=True."
     ),
 )
 
@@ -658,6 +659,81 @@ def decompress_file(directory: str, filename: str) -> str:
     )
     check_response(r)
     return f"Decompressed {safe_name} in {safe_dir}"
+
+
+# --- Network Allocations ---
+
+
+@mcp.tool()
+def create_allocation(confirm: bool = False) -> str:
+    """
+    Assign the next available network allocation to this server.
+    Requires allocations.create permission and User Self Assign
+    enabled in the server's egg configuration.
+    Requires confirm=True after the user requests the allocation.
+    """
+    if not confirm:
+        return (
+            "Confirmation required: call create_allocation(confirm=True) "
+            "only after the user has approved creating an allocation."
+        )
+
+    # Check current allocation capacity before making the request.
+    info_r = httpx.get(
+        f"{PANEL_URL}/api/client/servers/{SERVER_ID}",
+        headers=api_headers(),
+        timeout=20,
+    )
+    info = json.loads(check_response(info_r))
+
+    server_data = info.get("server") or info.get("attributes") or info
+    limits = server_data.get("feature_limits", {})
+    allocation_limit = limits.get("allocations")
+
+    allocation_r = httpx.get(
+        server_url("allocations"),
+        headers=api_headers(),
+        timeout=20,
+    )
+    allocation_data = json.loads(check_response(allocation_r))
+
+    alloc_wrapper = allocation_data.get("allocations")
+    if isinstance(alloc_wrapper, dict) and isinstance(alloc_wrapper.get("data"), list):
+        current_allocations = alloc_wrapper["data"]
+    elif isinstance(alloc_wrapper, list):
+        current_allocations = alloc_wrapper
+    else:
+        current_allocations = allocation_data.get("data", [])
+    current_count = len(current_allocations)
+
+    if allocation_limit is not None and current_count >= allocation_limit:
+        return json.dumps({
+            "status": "blocked",
+            "reason": "Server allocation limit reached.",
+            "current_allocations": current_count,
+            "allocation_limit": allocation_limit,
+        }, indent=2)
+
+    # Calagopus automatically selects a free allocation from the
+    # configured self-assignment range. No port is supplied here.
+    create_r = httpx.post(
+        server_url("allocations"),
+        headers=api_headers(),
+        timeout=20,
+    )
+    check_response(create_r)
+
+    result = create_r.json() if create_r.content else {}
+
+    return json.dumps({
+        "status": "allocation_requested",
+        "result": result,
+        "note": (
+            "Check the returned allocation details. "
+            "The API selects the port automatically; it does not "
+            "guarantee port 19132."
+        ),
+    }, indent=2)
 
 
 # --- Backups, Console & Power ---
