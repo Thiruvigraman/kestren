@@ -17,7 +17,6 @@ mcp = FastMCP(
         "When calling write_file, always send the complete file content. "
         "Never stop or kill the server unless explicitly asked."
     ),
-    stateless_http=True,
 )
 
 
@@ -108,4 +107,4 @@ def send_power(signal: str) -> str:
     return f"Power signal sent: {signal}"
 
 
-app = mcp.http_app(path=f"/mcp/{BRIDGE_SECRET}")
+app = mcp.http_app(path=f"/mcp/{BRIDGE_SECRET}", stateless_http=True)
