@@ -17,7 +17,7 @@ PANEL_URL = os.environ.get("PINGLESS_URL", "https://dash.pingless.org").rstrip("
 API_KEY = os.environ["PINGLESS_API_KEY"]
 SERVER_ID = os.environ["PINGLESS_SERVER_ID"]
 
-MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.2 (FastMCP)"}
+MODRINTH_HEADERS = {"User-Agent": "KestrenServerManager/2.2.3 (FastMCP)"}
 MAX_PLUGIN_BYTES = 50 * 1024 * 1024  # 50 MB
 MAX_ZIP_ENTRIES = 20000
 MAX_DESCRIPTOR_BYTES = 1 * 1024 * 1024  # 1 MB
@@ -298,9 +298,15 @@ def get_server_status() -> str:
     data = json.loads(check_response(r))
     attrs = data.get("attributes", data)
     res = attrs.get("resources", attrs)
+    state = (
+        res.get("state")
+        or res.get("current_state")
+        or attrs.get("current_state")
+        or attrs.get("state")
+    )
     return json.dumps(
         {
-            "state": attrs.get("current_state") or attrs.get("state"),
+            "state": state,
             "cpu_percent": res.get("cpu_absolute"),
             "memory_mb": round((res.get("memory_bytes", 0) or 0) / (1024 * 1024), 1),
             "disk_mb": round((res.get("disk_bytes", 0) or 0) / (1024 * 1024), 1),
@@ -318,7 +324,8 @@ def get_disk_usage() -> str:
     res_root = json.loads(check_response(res_r))
     res_data = res_root.get("attributes", res_root).get("resources", res_root)
     info_root = json.loads(check_response(info_r))
-    limits = info_root.get("attributes", info_root).get("limits", {})
+    server_data = info_root.get("server") or info_root.get("attributes") or info_root
+    limits = server_data.get("limits", {})
     used_mb = round((res_data.get("disk_bytes", 0) or 0) / (1024 * 1024), 1)
     limit_mb = limits.get("disk", 0)
     pct = round((used_mb / limit_mb) * 100, 1) if limit_mb else None
